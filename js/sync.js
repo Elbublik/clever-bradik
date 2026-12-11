@@ -47,6 +47,22 @@ export async function syncNow(state, remind) {
   }
 }
 
+// AI-генерація колоди за темою (через бота → Cloudflare Workers AI).
+export async function generateCards({ topic, count, level }) {
+  if (!botSyncAvailable()) return { ok: false, error: 'AI-генерація працює, коли застосунок відкрито в Telegram' };
+  try {
+    const res = await fetch(`${BOT_API_URL}/api/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify({ initData: tg.initData, topic, count, level }),
+    });
+    const data = await res.json().catch(() => null);
+    return data || { ok: false, error: `Помилка сервера (${res.status})` };
+  } catch {
+    return { ok: false, error: 'Немає зв\'язку з ботом. Перевір інтернет' };
+  }
+}
+
 export function scheduleSync(getState, delay = 20_000) {
   if (!botSyncAvailable()) return;
   clearTimeout(timer);

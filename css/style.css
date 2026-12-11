@@ -18,7 +18,15 @@
   --r: 14px;
   --r-sm: 12px;
   --tabbar-h: 68px;
+  /* Безпечні відступи: виріз/«острівець» зверху і смужка «додому» знизу.
+     У повноекранному режимі Telegram малює свої кнопки (✕ і ⋯) поверх сторінки,
+     тому зверху відступаємо ще й на їхню висоту. */
+  --safe-top: 0px;
+  --safe-bottom: max(env(safe-area-inset-bottom), var(--tg-safe-area-inset-bottom, 0px));
   color-scheme: dark;
+}
+:root.tg-fullscreen {
+  --safe-top: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
 }
 :root[data-theme="light"] {
   --bg: #F2F4F7;
@@ -49,9 +57,9 @@ body {
 #app {
   max-width: 520px;
   margin: 0 auto;
-  padding: 14px 16px calc(28px + env(safe-area-inset-bottom));
+  padding: calc(14px + var(--safe-top)) 16px calc(28px + var(--safe-bottom));
 }
-#app.has-tabs { padding-bottom: calc(var(--tabbar-h) + 28px + env(safe-area-inset-bottom)); }
+#app.has-tabs { padding-bottom: calc(var(--tabbar-h) + 28px + var(--safe-bottom)); }
 h1, h2, h3 { margin: 0; }
 h1 { font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
 h3 { font-size: 17px; font-weight: 700; }
@@ -416,6 +424,8 @@ textarea { resize: vertical; min-height: 90px; }
 .setting-row .label b { display: block; font-weight: 650; }
 .setting-row .label small { color: var(--hint); font-size: 13px; }
 .setting-row input[type=number] { width: 84px; text-align: center; padding: 10px; }
+.setting-row select { width: 96px; padding: 10px; flex: none; }
+.sub-title { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 700; margin: 24px 4px 10px; }
 .switch { position: relative; width: 52px; height: 32px; flex: none; }
 .switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; width: 100%; height: 100%; }
 .switch span {
@@ -454,13 +464,33 @@ textarea { resize: vertical; min-height: 90px; }
 .example { margin-top: 14px; font-style: italic; color: var(--hint); font-size: 17px; display: flex; align-items: center; gap: 8px; justify-content: center; flex-wrap: wrap; }
 .flashcard hr { width: 60%; border: 0; border-top: 1px solid var(--border); margin: 22px auto; }
 .tap-hint { margin-top: 26px; }
+.translit { color: var(--hint); font-size: 18px; margin-top: 8px; letter-spacing: .01em; }
+.translit.small { font-size: 14px; margin-top: 4px; font-style: italic; }
+.translit.inline { font-size: 14px; margin: 0; }
+.translit-preview { min-height: 18px; margin-top: -6px; }
+
+/* ---------- AI-генерація ---------- */
+.ai-list { display: flex; flex-direction: column; }
+.ai-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+.ai-row + .ai-row { border-top: 1px solid var(--border); }
+.ai-row .main { flex: 1; min-width: 0; }
+.ai-row .uk { font-size: 15px; }
+.ai-row .ex { color: var(--hint); font-size: 13px; font-style: italic; margin-top: 2px; }
+.ai-row .icon-btn { width: 34px; height: 34px; flex: none; }
+.ai-row.off .main { opacity: .4; text-decoration: line-through; }
+.spinner {
+  width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent;
+  animation: spin .8s linear infinite; display: inline-block;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
 .speak {
   appearance: none; border: 0; cursor: pointer; color: var(--primary);
   background: var(--primary-soft); border-radius: 50%;
   width: 46px; height: 46px; display: grid; place-items: center; margin-top: 16px;
 }
 .speak.small { width: 32px; height: 32px; margin: 0; }
-.answer-bar { padding-top: 14px; padding-bottom: env(safe-area-inset-bottom); }
+.answer-bar { padding-top: 14px; padding-bottom: var(--safe-bottom); }
 .grades { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .grade {
   appearance: none; border: 0; border-radius: var(--r-sm); padding: 12px 4px; cursor: pointer;
@@ -478,7 +508,7 @@ textarea { resize: vertical; min-height: 90px; }
 /* ---------- нижня навігація ---------- */
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
-  padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+  padding: 8px 12px calc(8px + var(--safe-bottom));
   background: color-mix(in srgb, var(--surface) 88%, transparent);
   backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
   border-top: 1px solid var(--border);
@@ -495,7 +525,7 @@ textarea { resize: vertical; min-height: 90px; }
 
 /* ---------- тост ---------- */
 .toast {
-  position: fixed; left: 50%; bottom: calc(var(--tabbar-h) + 24px + env(safe-area-inset-bottom));
+  position: fixed; left: 50%; bottom: calc(var(--tabbar-h) + 24px + var(--safe-bottom));
   transform: translateX(-50%);
   background: rgba(30, 37, 47, .96); color: #fff;
   border: 1px solid rgba(255, 255, 255, .08);

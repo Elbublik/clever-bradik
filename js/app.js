@@ -2,7 +2,8 @@ import { loadState, saveState, flushNow, cloudEnabled } from './storage.js';
 import { newCard, schedule, previewLabels, fmtInterval, dayKey, uid, DAY } from './srs.js';
 import { makeSeedDeck } from './seed.js';
 import { icon } from './icons.js';
-import { syncNow, scheduleSync, botSyncAvailable } from './sync.js';
+import { syncNow, scheduleSync, botSyncAvailable, generateCards } from './sync.js';
+import { plToUk } from './translit.js';
 
 const tg = window.Telegram?.WebApp;
 const inTelegram = Boolean(tg && tg.initData);
@@ -78,6 +79,8 @@ function initials(name) {
   const s = words.length > 1 ? words[0][0] + words[1][0] : [...words[0]].slice(0, 2).join('');
   return s.toUpperCase();
 }
+
+const transcription = (card) => card.t || plToUk(card.f);
 
 const thumb = (d, size = '') =>
   `<div class="thumb ${size} t${(d.color ?? 0) % THUMB_COUNT}"><span>${esc(initials(d.name))}</span></div>`;
@@ -431,6 +434,9 @@ function renderCard() {
                  placeholder="lotnisko" value="${esc(c?.f)}" ${c ? '' : 'autofocus'}>
         </label>
         ${plKeys()}
+        <label class="field"><span>Вимова <em>(заповнюється сама, можна виправити)</em></span>
+          <input name="t" autocomplete="off" value="${esc(c?.t)}" placeholder="${esc(c ? plToUk(c.f) : 'льотні́ско')}" data-translit-for="f">
+        </label>
         <label class="field"><span>Українська <em>(відповідь)</em> <i>*</i></span>
           <input name="b" required autocomplete="off" placeholder="аеропорт" value="${esc(c?.b)}">
         </label>
@@ -491,6 +497,7 @@ function renderStudy() {
   const [kindCls, kind] = card.st === 0 ? ['new', 'нова'] : card.st === 2 ? ['rev', 'повторення'] : ['learn', 'вивчаю'];
   const labels = previewLabels(card, now);
   const names = ['Знову', 'Важко', 'Добре', 'Легко'];
+  const showTr = state.settings.translit;
 
   return `
     <div class="study-head">
@@ -501,12 +508,14 @@ function renderStudy() {
     <div class="flashcard ${study.revealed ? 'revealed' : ''}" data-act="reveal">
       <span class="tag ${kindCls}">${kind}</span>
       <div class="front" lang="pl">${esc(card.f)}</div>
+      ${showTr ? `<div class="translit">[${esc(transcription(card))}]</div>` : ''}
       <button class="speak" data-act="speak" data-text="${esc(card.f)}" aria-label="Озвучити">${icon('volume')}</button>
       ${study.revealed ? `
         <hr>
         <div class="back">${esc(card.b)}</div>
         ${card.e ? `<div class="example" lang="pl"><span>${esc(card.e)}</span>
-          <button class="speak small" data-act="speak" data-text="${esc(card.e)}" aria-label="Озвучити приклад">${icon('volume', 16)}</button></div>` : ''}
+          <button class="speak small" data-act="speak" data-text="${esc(card.e)}" aria-label="Озвучити приклад">${icon('volume', 16)}</button></div>
+          ${showTr ? `<div class="translit small">[${esc(plToUk(card.e))}]</div>` : ''}` : ''}
       ` : '<div class="tap-hint hint">Згадай переклад і торкнись картки</div>'}
     </div>
     <div class="answer-bar">
@@ -614,16 +623,61 @@ function renderStats() {
 /* ---------- Створити ---------- */
 
 function freshDraft() {
-  return { name: '', desc: '', mode: 'manual', cards: [{ f: '', b: '' }], idx: 0, list: '' };
+  return {
+    name: '', desc: '', mode: 'manual', cards: [{ f: '', b: '' }], idx: 0, list: '',
+    ai: { topic: '', count: 20, level: 'A1', cards: [], loading: false },
+  };
+}
+
+function renderAiPanel(ai) {
+  const on = ai.cards.filter((c) => c.on).length;
+  return `
+    <div class="panel stack">
+      <label class="field"><span>Тема <i>*</i></span>
+        <input data-draft="ai.topic" value="${esc(ai.topic)}" placeholder="Наприклад: у лікаря, кухня, 20 дієслів руху" maxlength="100" autocomplete="off">
+      </label>
+      <div class="row-btns">
+        <label class="field"><span>Кількість</span>
+          <select data-draft="ai.count">${[10, 15, 20, 30].map((n) =>
+            `<option value="${n}" ${n === ai.count ? 'selected' : ''}>${n} слів</option>`).join('')}</select>
+        </label>
+        <label class="field"><span>Рівень</span>
+          <select data-draft="ai.level">
+            <option value="A1" ${ai.level === 'A1' ? 'selected' : ''}>Початковий</option>
+            <option value="B1" ${ai.level === 'B1' ? 'selected' : ''}>Середній</option>
+          </select>
+        </label>
+      </div>
+      <button type="button" class="btn secondary block" data-act="ai-generate" ${ai.loading ? 'disabled' : ''}>
+        ${ai.loading ? '<span class="spinner"></span> Генерую… (до 30 секунд)' : `${icon('sparkle', 18)} ${ai.cards.length ? 'Згенерувати заново' : 'Згенерувати'}`}
+      </button>
+    </div>
+    ${ai.cards.length ? `
+      <section class="panel">
+        <div class="panel-head"><h3>Обрано ${on} з ${ai.cards.length}</h3><span class="hint">Перевір і прибери зайве</span></div>
+        <div class="ai-list">${ai.cards.map((c, i) => `
+          <div class="ai-row ${c.on ? '' : 'off'}">
+            <div class="main">
+              <div><b lang="pl">${esc(c.f)}</b> <span class="translit inline">[${esc(plToUk(c.f))}]</span></div>
+              <div class="uk">${esc(c.b)}</div>
+              ${c.e ? `<div class="ex" lang="pl">${esc(c.e)}</div>` : ''}
+            </div>
+            <button type="button" class="icon-btn" data-act="ai-toggle" data-i="${i}" aria-label="${c.on ? 'Прибрати' : 'Повернути'}">
+              ${icon(c.on ? 'x' : 'plus', 18)}</button>
+          </div>`).join('')}
+        </div>
+        <p class="hint" style="margin-top:12px">AI інколи помиляється з перекладом — поправити картку можна й пізніше в колоді.</p>
+      </section>` : ''}`;
 }
 
 function renderCreate() {
   const d = draft;
   const c = d.cards[d.idx];
+  const aiReady = botSyncAvailable();
   const modes = [
     ['manual', 'pencil', 'Вручну', 'Додавати картки по одній'],
     ['list', 'list', 'Списком', 'Вставити багато слів одразу'],
-    ['ai', 'sparkle', 'AI-генерація', 'Скоро'],
+    ['ai', 'sparkle', 'AI-генерація', aiReady ? 'Колода за темою' : 'Працює в Telegram'],
   ];
   return `
     <div class="page-title">${icon('plusSquare', 28)}<h1>Створити колоду</h1></div>
@@ -636,7 +690,7 @@ function renderCreate() {
       </label>
       <div class="field"><span>Спосіб додавання карток</span>
         <div class="modes">${modes.map(([k, ic, t, s]) => `
-          <button type="button" class="mode ${d.mode === k ? 'active' : ''}" data-act="draft-mode" data-mode="${k}" ${k === 'ai' ? 'disabled' : ''}>
+          <button type="button" class="mode ${d.mode === k ? 'active' : ''}" data-act="draft-mode" data-mode="${k}" ${k === 'ai' && !aiReady ? 'disabled' : ''}>
             ${icon(ic, 24)}<b>${t}</b><small>${s}</small>
           </button>`).join('')}
         </div>
@@ -651,6 +705,7 @@ function renderCreate() {
           <label class="field"><span>Польська <em>(питання)</em> <i>*</i></span>
             <input data-draft="f" lang="pl" value="${esc(c.f)}" placeholder="lotnisko" autocomplete="off" autocapitalize="off" spellcheck="false">
           </label>
+          <div class="translit-preview hint" data-translit-preview>${c.f.trim() ? `Вимова: [${esc(plToUk(c.f))}]` : ''}</div>
           ${plKeys()}
           <label class="field"><span>Українська <em>(відповідь)</em> <i>*</i></span>
             <input data-draft="b" value="${esc(c.b)}" placeholder="аеропорт" autocomplete="off">
@@ -658,6 +713,7 @@ function renderCreate() {
           ${d.cards.length > 1 ? `<button type="button" class="btn link danger" data-act="draft-remove">${icon('trash', 16)} Прибрати цю картку</button>` : ''}
         </div>
         <button type="button" class="btn dashed block" data-act="draft-add">${icon('plus')} Додати картку</button>`
+      : d.mode === 'ai' ? renderAiPanel(d.ai)
       : `
         <div class="panel stack">
           <p class="hint">Кожне слово з нового рядка: <b>польське - переклад - приклад</b> (приклад необов'язковий).</p>
@@ -726,9 +782,18 @@ function renderSettings() {
         <label class="switch"><input type="checkbox" data-setting="autoSpeak" ${s.autoSpeak ? 'checked' : ''}><span></span></label>
       </div>
       <div class="setting-row">
+        <span class="label"><b>Транскрипція українською</b><small>Показувати вимову під словом: chcieć → [хчечь]</small></span>
+        <label class="switch"><input type="checkbox" data-setting="translit" ${s.translit ? 'checked' : ''}><span></span></label>
+      </div>
+      <div class="setting-row">
         <span class="label"><b>Світла тема</b><small>За замовчуванням темна</small></span>
         <label class="switch"><input type="checkbox" data-setting="lightTheme" ${s.theme === 'light' ? 'checked' : ''}><span></span></label>
       </div>
+      ${fullscreenSupported() ? `
+        <div class="setting-row">
+          <span class="label"><b>Повноекранний режим</b><small>Застосунок на весь екран телефона</small></span>
+          <label class="switch"><input type="checkbox" data-setting="fullscreen" ${s.fullscreen ? 'checked' : ''}><span></span></label>
+        </div>` : ''}
     </section>
 
     <h2 class="sub-title">${icon('clock', 20)} Нагадування від бота</h2>
@@ -860,7 +925,7 @@ function normalize(s) {
   if (s.stats.day && s.stats.reviews && !s.history[s.stats.day]) s.history[s.stats.day] = s.stats.reviews;
   delete s.stats.day;
   delete s.stats.reviews;
-  s.settings = { theme: 'dark', autoSpeak: false, newPerDay: 10, ...s.settings };
+  s.settings = { theme: 'dark', autoSpeak: false, newPerDay: 10, fullscreen: true, translit: true, ...s.settings };
   s.settings.remind = { on: true, hour: 19, ...s.settings.remind };
   s.decks.forEach((d, i) => {
     if (!Array.isArray(d.cards)) d.cards = [];
@@ -909,8 +974,12 @@ function createFromDraft() {
     app.querySelector('[data-draft=name]')?.focus();
     return;
   }
-  const cards = draft.mode === 'list'
-    ? parseBulk(draft.list)
+  if (draft.mode === 'ai' && !draft.ai.cards.some((c) => c.on)) {
+    toast('Спершу згенеруй картки');
+    return;
+  }
+  const cards = draft.mode === 'list' ? parseBulk(draft.list)
+    : draft.mode === 'ai' ? draft.ai.cards.filter((c) => c.on).map((c) => newCard(c.f, c.b, c.e))
     : draft.cards.filter((c) => c.f.trim() && c.b.trim()).map((c) => newCard(c.f.trim(), c.b.trim()));
   const deck = {
     id: uid(), name, desc: draft.desc.trim(), cards,
@@ -1056,6 +1125,30 @@ app.addEventListener('click', async (e) => {
       render();
       break;
     case 'draft-create': createFromDraft(); break;
+    case 'ai-toggle': {
+      const c = draft.ai.cards[Number(el.dataset.i)];
+      if (c) { c.on = !c.on; render(); }
+      break;
+    }
+    case 'ai-generate': {
+      const ai = draft.ai;
+      const topic = ai.topic.trim();
+      if (!topic) { toast('Напиши тему'); app.querySelector('[data-draft="ai.topic"]')?.focus(); break; }
+      ai.loading = true;
+      render();
+      const res = await generateCards({ topic, count: ai.count, level: ai.level });
+      ai.loading = false;
+      if (res?.ok && res.cards?.length) {
+        ai.cards = res.cards.map((c) => ({ ...c, on: true }));
+        if (!draft.name.trim()) draft.name = topic[0].toUpperCase() + topic.slice(1);
+        haptic('success');
+      } else {
+        toast(res?.error || 'Не вдалося згенерувати. Спробуй ще раз');
+        haptic('warning');
+      }
+      if (cur().name === 'create') render();
+      break;
+    }
     case 'toggle-theme':
       state.settings.theme = state.settings.theme === 'light' ? 'dark' : 'light';
       persist(); applyTheme(); render();
@@ -1112,7 +1205,19 @@ app.addEventListener('input', (e) => {
   }
   const key = t.dataset.draft;
   if (key === 'f' || key === 'b') draft.cards[draft.idx][key] = t.value;
-  else if (key) draft[key] = t.value;
+  else if (key?.startsWith('ai.')) {
+    const k = key.slice(3);
+    draft.ai[k] = k === 'count' ? Number(t.value) : t.value;
+  } else if (key) draft[key] = t.value;
+
+  // Жива підказка вимови під польським словом.
+  if (key === 'f' || t.name === 'f') {
+    const tr = t.value.trim() ? plToUk(t.value) : '';
+    const preview = app.querySelector('[data-translit-preview]');
+    if (preview) preview.textContent = tr ? `Вимова: [${tr}]` : '';
+    const field = app.querySelector('[data-translit-for]');
+    if (field) field.placeholder = tr || 'льотні́ско';
+  }
 });
 
 app.addEventListener('change', async (e) => {
@@ -1121,6 +1226,8 @@ app.addEventListener('change', async (e) => {
   if (key === 'newPerDay') state.settings.newPerDay = Math.max(0, Math.min(500, parseInt(t.value, 10) || 0));
   else if (key === 'autoSpeak') state.settings.autoSpeak = t.checked;
   else if (key === 'lightTheme') { state.settings.theme = t.checked ? 'light' : 'dark'; applyTheme(); }
+  else if (key === 'fullscreen') { state.settings.fullscreen = t.checked; applyFullscreen(); }
+  else if (key === 'translit') state.settings.translit = t.checked;
   else if (key === 'remindOn' || key === 'remindHour') {
     const r = state.settings.remind;
     if (key === 'remindOn') r.on = t.checked;
@@ -1159,14 +1266,17 @@ app.addEventListener('submit', (e) => {
     }
     case 'card': {
       const f = data.f.trim(), b = data.b.trim(), ex = (data.e || '').trim();
+      // Власна вимова зберігається, лише якщо відрізняється від автоматичної.
+      let tr = (data.t || '').trim();
+      if (tr === plToUk(f)) tr = '';
       if (!f || !b) return;
       if (cur().cardId) {
-        Object.assign(d.cards.find((x) => x.id === cur().cardId), { f, b, e: ex });
+        Object.assign(d.cards.find((x) => x.id === cur().cardId), { f, b, e: ex, t: tr });
         persist();
         toast('Збережено');
         goBack();
       } else {
-        d.cards.push(newCard(f, b, ex));
+        d.cards.push(tr ? { ...newCard(f, b, ex), t: tr } : newCard(f, b, ex));
         persist();
         toast(`Додано: ${f}`);
         haptic('light');
@@ -1200,6 +1310,22 @@ document.addEventListener('visibilitychange', () => {
   else if (state && LIVE_SCREENS.has(cur().name)) render(); // оновити лічильники
 });
 
+/* ---------- повноекранний режим ---------- */
+
+// Повний екран є в Telegram з Bot API 8.0; на комп'ютері він розгорнув би все вікно, тому лише телефони.
+const fullscreenSupported = () =>
+  inTelegram && tg.isVersionAtLeast('8.0') && ['ios', 'android'].includes(tg.platform);
+
+function syncFullscreenClass() {
+  document.documentElement.classList.toggle('tg-fullscreen', Boolean(inTelegram && tg.isFullscreen));
+}
+
+function applyFullscreen() {
+  if (!fullscreenSupported()) return;
+  if (state.settings.fullscreen && !tg.isFullscreen) tg.requestFullscreen();
+  else if (!state.settings.fullscreen && tg.isFullscreen) tg.exitFullscreen();
+}
+
 /* ---------- старт ---------- */
 
 async function init() {
@@ -1209,6 +1335,11 @@ async function init() {
     tg.expand();
     if (tg.isVersionAtLeast('7.7')) tg.disableVerticalSwipes();
     tg.BackButton.onClick(goBack);
+    if (tg.isVersionAtLeast('8.0')) {
+      tg.onEvent('fullscreenChanged', syncFullscreenClass);
+      tg.onEvent('fullscreenFailed', (e) => console.warn('fullscreen failed', e?.error));
+      syncFullscreenClass();
+    }
   }
   const loaded = await loadState();
   const oldVersion = loaded?.v;
@@ -1220,6 +1351,7 @@ async function init() {
     persist(); // міграція зі старої версії
   }
   applyTheme();
+  applyFullscreen();
   render();
   // Повідомити боту свіжий підсумок і дізнатися актуальні налаштування нагадувань
   // (їх можна змінити й у чаті з ботом через /remind).
