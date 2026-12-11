@@ -3,7 +3,10 @@
 // CloudStorage: до 1024 ключів, значення до 4096 символів, тому стан ріжемо на шматки s0, s1, ...
 
 const tg = window.Telegram?.WebApp;
-const LOCAL_KEY = 'cleverBradik.state';
+// У Telegram локальна копія окрема для кожного акаунта: на одному телефоні може бути кілька
+// акаунтів, і вони ділять одне сховище браузера. Головна копія все одно в CloudStorage.
+const tgUserId = tg?.initData ? tg.initDataUnsafe?.user?.id : null;
+const LOCAL_KEY = tgUserId ? `cleverBradik.state.${tgUserId}` : 'cleverBradik.state';
 const CHUNK = 3800;
 const BATCH = 20;
 
