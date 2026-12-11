@@ -5,12 +5,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0B0F14">
   <title>Clever Bradik</title>
+  <script>
+    // Запобіжник від вічного «Завантаження…»: якщо файли застосунку не завантажились
+    // або не запустились за 12 с, показуємо кнопку перезапуску.
+    window.__cbShowBootError = function (msg) {
+      var app = document.getElementById('app');
+      if (!app) return;
+      app.innerHTML = '<div class="done"><div class="done-emoji">😕</div><h1>Не вдалося запустити</h1>'
+        + '<p class="hint">' + (msg || 'Схоже, не всі файли завантажились. Перевір інтернет і спробуй ще раз.') + '</p>'
+        + '<button class="btn primary lg block" onclick="location.reload()">Спробувати знову</button></div>';
+    };
+    window.__cbBoot = setTimeout(function () {
+      var app = document.getElementById('app');
+      if (app && app.querySelector('.loading')) window.__cbShowBootError();
+    }, 12000);
+  </script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="css/style.css?v=7">
+  <!-- Після кожного оновлення файлів збільшуй ?v=... тут і в import у js/*.js, щоб Telegram не брав старі файли з кешу -->
+  <link rel="stylesheet" href="css/style.css?v=9">
 </head>
 <body>
   <main id="app"><div class="loading">Завантаження…</div></main>
   <div id="toast" class="toast" hidden></div>
-  <script type="module" src="js/app.js?v=7"></script>
+  <script type="module" src="js/app.js?v=9"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-import { newCard, uid } from './srs.js';
+import { newCard, uid } from './srs.js?v=9';
 
 // Стартова колода: польське слово — український переклад — приклад.
 const WORDS = [

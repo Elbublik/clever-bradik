@@ -1,7 +1,7 @@
 // Зв'язок застосунку з ботом: надсилаємо короткий підсумок (скільки карток і на який день
 // заплановано), щоб бот знав, коли і про що нагадувати. Самі картки бот не отримує.
-import { BOT_API_URL } from './config.js';
-import { dayKey } from './srs.js';
+import { BOT_API_URL } from './config.js?v=9';
+import { dayKey } from './srs.js?v=9';
 
 const tg = window.Telegram?.WebApp;
 let timer = null;

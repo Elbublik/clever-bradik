@@ -1,9 +1,9 @@
-import { loadState, saveState, flushNow, cloudEnabled } from './storage.js';
-import { newCard, schedule, previewLabels, fmtInterval, dayKey, uid, DAY } from './srs.js';
-import { makeSeedDeck } from './seed.js';
-import { icon } from './icons.js';
-import { syncNow, scheduleSync, botSyncAvailable, generateCards } from './sync.js';
-import { plToUk } from './translit.js';
+import { loadState, saveState, flushNow, cloudEnabled, CloudLoadError, goOffline } from './storage.js?v=9';
+import { newCard, schedule, previewLabels, fmtInterval, dayKey, uid, DAY } from './srs.js?v=9';
+import { makeSeedDeck } from './seed.js?v=9';
+import { icon } from './icons.js?v=9';
+import { syncNow, scheduleSync, botSyncAvailable, generateCards } from './sync.js?v=9';
+import { plToUk } from './translit.js?v=9';
 
 const tg = window.Telegram?.WebApp;
 const inTelegram = Boolean(tg && tg.initData);
@@ -1306,6 +1306,7 @@ document.addEventListener('keydown', (e) => {
 
 const LIVE_SCREENS = new Set(['home', 'decks', 'deck', 'study', 'stats', 'profile']);
 document.addEventListener('visibilitychange', () => {
+  if (!state) return; // застосунок ще завантажується або показує екран помилки
   if (document.visibilityState === 'hidden') { flushNow(); syncNow(state); }
   else if (state && LIVE_SCREENS.has(cur().name)) render(); // оновити лічильники
 });
@@ -1341,7 +1342,35 @@ async function init() {
       syncFullscreenClass();
     }
   }
-  const loaded = await loadState();
+  let loaded;
+  try {
+    loaded = await loadState();
+  } catch (e) {
+    if (e instanceof CloudLoadError) { renderCloudError(e.local); return; }
+    throw e;
+  }
+  start(loaded);
+}
+
+// Хмара Telegram не відповіла: пропонуємо спробувати ще раз або (якщо на цьому
+// пристрої є своя копія) продовжити без синхронізації.
+function renderCloudError(local) {
+  const hasLocal = Boolean(local && Array.isArray(local.decks));
+  app.innerHTML = `
+    <div class="done">
+      <div class="done-emoji">☁️</div>
+      <h1>Не вдалося завантажити дані</h1>
+      <p class="hint">Хмара Telegram не відповідає. Перевір інтернет і спробуй ще раз.</p>
+      <button class="btn primary lg block" id="retry-load">Спробувати знову</button>
+      ${hasLocal ? `
+        <button class="btn secondary block" id="offline-load">Продовжити без синхронізації</button>
+        <p class="hint">Зміни збережуться на цьому телефоні й потраплять у хмару під час наступного запуску.</p>` : ''}
+    </div>`;
+  document.getElementById('retry-load').onclick = () => location.reload();
+  document.getElementById('offline-load')?.addEventListener('click', () => { goOffline(); start(local); });
+}
+
+function start(loaded) {
   const oldVersion = loaded?.v;
   state = normalize(loaded);
   if (!state) {
@@ -1363,4 +1392,10 @@ async function init() {
   });
 }
 
-init();
+// Модулі завантажились — запобіжник з index.html більше не потрібен; власні помилки
+// запуску показуємо самі, щоб не залишати вічне «Завантаження…».
+clearTimeout(window.__cbBoot);
+init().catch((e) => {
+  console.error('start failed', e);
+  window.__cbShowBootError?.('Під час запуску сталася помилка. Спробуй ще раз.');
+});
