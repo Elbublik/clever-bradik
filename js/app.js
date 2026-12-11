@@ -2,6 +2,7 @@ import { loadState, saveState, flushNow, cloudEnabled } from './storage.js';
 import { newCard, schedule, previewLabels, fmtInterval, dayKey, uid, DAY } from './srs.js';
 import { makeSeedDeck } from './seed.js';
 import { icon } from './icons.js';
+import { syncNow, scheduleSync, botSyncAvailable } from './sync.js';
 
 const tg = window.Telegram?.WebApp;
 const inTelegram = Boolean(tg && tg.initData);
@@ -42,7 +43,7 @@ const cur = () => stack[stack.length - 1];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const findDeck = (id) => state.decks.find((d) => d.id === id);
-const persist = () => saveState(state);
+const persist = () => { saveState(state); scheduleSync(() => state); };
 
 function plural(n, one, few, many) {
   const m10 = n % 10, m100 = n % 100;
@@ -728,6 +729,22 @@ function renderSettings() {
         <span class="label"><b>Світла тема</b><small>За замовчуванням темна</small></span>
         <label class="switch"><input type="checkbox" data-setting="lightTheme" ${s.theme === 'light' ? 'checked' : ''}><span></span></label>
       </div>
+    </section>
+
+    <h2 class="sub-title">${icon('clock', 20)} Нагадування від бота</h2>
+    <section class="panel" style="padding-top:4px;padding-bottom:4px">
+      ${botSyncAvailable() ? `
+        <div class="setting-row">
+          <span class="label"><b>Щоденне нагадування</b><small>Бот напише, якщо сьогодні є картки до повторення</small></span>
+          <label class="switch"><input type="checkbox" data-setting="remindOn" ${s.remind.on ? 'checked' : ''}><span></span></label>
+        </div>
+        <div class="setting-row">
+          <span class="label"><b>Час нагадування</b><small>За твоїм часовим поясом</small></span>
+          <select data-setting="remindHour">${Array.from({ length: 18 }, (_, i) => i + 6).map((h) =>
+            `<option value="${h}" ${h === s.remind.hour ? 'selected' : ''}>${h}:00</option>`).join('')}</select>
+        </div>`
+      : `<p class="hint" style="padding:12px 0">Нагадування працюють, коли застосунок відкрито в Telegram і бот підключено.
+          Їх також можна налаштувати в чаті з ботом командою /remind.</p>`}
     </section>`;
 }
 
@@ -844,6 +861,7 @@ function normalize(s) {
   delete s.stats.day;
   delete s.stats.reviews;
   s.settings = { theme: 'dark', autoSpeak: false, newPerDay: 10, ...s.settings };
+  s.settings.remind = { on: true, hour: 19, ...s.settings.remind };
   s.decks.forEach((d, i) => {
     if (!Array.isArray(d.cards)) d.cards = [];
     d.id ||= uid();
@@ -1103,6 +1121,20 @@ app.addEventListener('change', async (e) => {
   if (key === 'newPerDay') state.settings.newPerDay = Math.max(0, Math.min(500, parseInt(t.value, 10) || 0));
   else if (key === 'autoSpeak') state.settings.autoSpeak = t.checked;
   else if (key === 'lightTheme') { state.settings.theme = t.checked ? 'light' : 'dark'; applyTheme(); }
+  else if (key === 'remindOn' || key === 'remindHour') {
+    const r = state.settings.remind;
+    if (key === 'remindOn') r.on = t.checked;
+    else { r.hour = Number(t.value); r.on = true; }
+    // Бот може писати лише тим, хто дозволив; якщо дозвіл уже є, Telegram одразу відповість «так».
+    if (r.on && inTelegram && tg.isVersionAtLeast('6.9')) await new Promise((res) => tg.requestWriteAccess(res));
+    saveState(state);
+    const resp = await syncNow(state, r);
+    if (resp?.remind) state.settings.remind = resp.remind;
+    toast(!resp ? 'Не вдалося зв\'язатися з ботом' : r.on ? `Нагадуватиму о ${r.hour}:00 🔔` : 'Нагадування вимкнено 🔕');
+    saveState(state);
+    render();
+    return;
+  }
   if (key) { persist(); return; }
   if (t.dataset.input === 'import-file' && t.files?.[0]) {
     document.getElementById('import-text').value = await t.files[0].text();
@@ -1164,7 +1196,7 @@ document.addEventListener('keydown', (e) => {
 
 const LIVE_SCREENS = new Set(['home', 'decks', 'deck', 'study', 'stats', 'profile']);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') flushNow();
+  if (document.visibilityState === 'hidden') { flushNow(); syncNow(state); }
   else if (state && LIVE_SCREENS.has(cur().name)) render(); // оновити лічильники
 });
 
@@ -1189,6 +1221,14 @@ async function init() {
   }
   applyTheme();
   render();
+  // Повідомити боту свіжий підсумок і дізнатися актуальні налаштування нагадувань
+  // (їх можна змінити й у чаті з ботом через /remind).
+  syncNow(state).then((resp) => {
+    if (!resp?.remind) return;
+    state.settings.remind = resp.remind;
+    saveState(state);
+    if (cur().name === 'settings') render();
+  });
 }
 
 init();
