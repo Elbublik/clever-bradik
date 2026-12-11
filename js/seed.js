@@ -1,0 +1,58 @@
+import { newCard, uid } from './srs.js';
+
+// Стартова колода: польське слово — український переклад — приклад.
+const WORDS = [
+  ['cześć', 'привіт / бувай', 'Cześć, jak się masz?'],
+  ['dzień dobry', 'добрий день', 'Dzień dobry, poproszę kawę.'],
+  ['dziękuję', 'дякую', 'Dziękuję bardzo!'],
+  ['proszę', 'будь ласка / прошу', 'Proszę bardzo.'],
+  ['przepraszam', 'вибачте', 'Przepraszam, gdzie jest dworzec?'],
+  ['tak', 'так', 'Tak, rozumiem.'],
+  ['nie', 'ні / не', 'Nie wiem.'],
+  ['do widzenia', 'до побачення', 'Do widzenia, do jutra!'],
+  ['dobranoc', 'на добраніч', 'Dobranoc, śpij dobrze.'],
+  ['nie rozumiem', 'я не розумію', 'Przepraszam, nie rozumiem.'],
+  ['mówić', 'говорити', 'Mówię trochę po polsku.'],
+  ['mieszkać', 'жити (проживати)', 'Mieszkam w Warszawie.'],
+  ['chcieć', 'хотіти', 'Chcę pić.'],
+  ['jeść', 'їсти', 'Co chcesz jeść?'],
+  ['pić', 'пити', 'Piję kawę rano.'],
+  ['iść', 'йти', 'Idę do pracy.'],
+  ['mieć', 'мати (мати щось)', 'Mam psa.'],
+  ['być', 'бути', 'Jestem z Ukrainy.'],
+  ['woda', 'вода', 'Poproszę wodę.'],
+  ['chleb', 'хліб', 'Kupuję chleb.'],
+  ['jabłko', 'яблуко', 'To jabłko jest słodkie.'],
+  ['mleko', 'молоко', 'Kawa z mlekiem.'],
+  ['kawa', 'кава', 'Lubię czarną kawę.'],
+  ['herbata', 'чай', 'Herbata z cytryną.'],
+  ['dom', 'дім', 'Mój dom jest duży.'],
+  ['miasto', 'місто', 'Kraków to piękne miasto.'],
+  ['ulica', 'вулиця', 'Mieszkam na tej ulicy.'],
+  ['sklep', 'магазин (не склеп!)', 'Idę do sklepu.'],
+  ['dworzec', 'вокзал', 'Dworzec jest blisko.'],
+  ['pociąg', 'потяг', 'Pociąg jest spóźniony.'],
+  ['praca', 'робота', 'Mam nową pracę.'],
+  ['pieniądze', 'гроші', 'Nie mam pieniędzy.'],
+  ['ile kosztuje?', 'скільки коштує?', 'Ile kosztuje ten chleb?'],
+  ['gdzie', 'де', 'Gdzie jest toaleta?'],
+  ['rodzina', "сім'я", 'Moja rodzina jest duża.'],
+  ['przyjaciel', 'друг', 'To mój przyjaciel.'],
+  ['dzisiaj', 'сьогодні', 'Dzisiaj jest ładna pogoda.'],
+  ['jutro', 'завтра', 'Do zobaczenia jutro!'],
+  ['wczoraj', 'вчора', 'Wczoraj byłem w kinie.'],
+  ['owoc', 'фрукт (не овоч!)', 'Jabłko to owoc.'],
+  ['warzywa', 'овочі', 'Kupuję warzywa na zupę.'],
+  ['dynia', 'гарбуз (не диня!)', 'Zupa z dyni.'],
+  ['dywan', 'килим (не диван!)', 'Dywan jest w salonie.'],
+  ['kanapa', 'диван', 'Siedzę na kanapie.'],
+];
+
+export function makeSeedDeck() {
+  return {
+    id: uid(),
+    name: 'Польська: старт',
+    newPerDay: 10,
+    cards: WORDS.map(([f, b, e]) => newCard(f, b, e)),
+  };
+}
