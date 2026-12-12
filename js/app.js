@@ -1,9 +1,9 @@
-import { loadState, saveState, flushNow, cloudEnabled, CloudLoadError, goOffline } from './storage.js?v=9';
-import { newCard, schedule, previewLabels, fmtInterval, dayKey, uid, DAY } from './srs.js?v=9';
-import { makeSeedDeck } from './seed.js?v=9';
-import { icon } from './icons.js?v=9';
-import { syncNow, scheduleSync, botSyncAvailable, generateCards } from './sync.js?v=9';
-import { plToUk } from './translit.js?v=9';
+import { loadState, saveState, flushNow, cloudEnabled, CloudLoadError, goOffline } from './storage.js?v=10';
+import { newCard, schedule, previewLabels, fmtInterval, dayKey, uid, DAY } from './srs.js?v=10';
+import { makeSeedDeck } from './seed.js?v=10';
+import { icon } from './icons.js?v=10';
+import { syncNow, scheduleSync, botSyncAvailable, generateCards } from './sync.js?v=10';
+import { plToUk } from './translit.js?v=10';
 
 const tg = window.Telegram?.WebApp;
 const inTelegram = Boolean(tg && tg.initData);
@@ -1346,28 +1346,36 @@ async function init() {
   try {
     loaded = await loadState();
   } catch (e) {
-    if (e instanceof CloudLoadError) { renderCloudError(e.local); return; }
+    if (e instanceof CloudLoadError) { renderCloudError(e.local, e.reason); return; }
     throw e;
   }
   start(loaded);
 }
 
-// Хмара Telegram не відповіла: пропонуємо спробувати ще раз або (якщо на цьому
+// Хмара Telegram не віддала дані: пропонуємо спробувати ще раз або (якщо на цьому
 // пристрої є своя копія) продовжити без синхронізації.
-function renderCloudError(local) {
+function renderCloudError(local, reason) {
   const hasLocal = Boolean(local && Array.isArray(local.decks));
+  const corrupt = reason === 'corrupt';
   app.innerHTML = `
     <div class="done">
       <div class="done-emoji">☁️</div>
-      <h1>Не вдалося завантажити дані</h1>
-      <p class="hint">Хмара Telegram не відповідає. Перевір інтернет і спробуй ще раз.</p>
+      <h1>${corrupt ? 'Дані в хмарі пошкоджені' : 'Не вдалося завантажити дані'}</h1>
+      <p class="hint">${corrupt
+        ? 'Збережену копію в хмарі Telegram не вдалося прочитати, а на цьому телефоні своєї копії немає.'
+        : 'Хмара Telegram не відповідає. Перевір інтернет і спробуй ще раз.'}</p>
       <button class="btn primary lg block" id="retry-load">Спробувати знову</button>
       ${hasLocal ? `
         <button class="btn secondary block" id="offline-load">Продовжити без синхронізації</button>
         <p class="hint">Зміни збережуться на цьому телефоні й потраплять у хмару під час наступного запуску.</p>` : ''}
+      ${corrupt && !hasLocal ? `
+        <button class="btn danger block" id="fresh-start">Почати з нуля</button>
+        <p class="hint">Якщо маєш резервну копію, її можна буде відновити в Профіль → Резервна копія.</p>` : ''}
+      <p class="hint" style="opacity:.6;font-size:12px">Код: ${esc(reason || 'error')}</p>
     </div>`;
   document.getElementById('retry-load').onclick = () => location.reload();
   document.getElementById('offline-load')?.addEventListener('click', () => { goOffline(); start(local); });
+  document.getElementById('fresh-start')?.addEventListener('click', () => start(null));
 }
 
 function start(loaded) {
