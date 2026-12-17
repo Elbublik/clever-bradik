@@ -318,6 +318,16 @@ textarea { resize: vertical; min-height: 90px; }
 .ce-head { display: flex; align-items: center; justify-content: space-between; font-weight: 600; margin-bottom: 4px; }
 .ce-head .icon-btn { width: 34px; height: 34px; }
 
+.dir-options { display: flex; flex-direction: column; gap: 8px; }
+.dir-option {
+  display: flex; align-items: center; gap: 12px; cursor: pointer;
+  background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--r);
+  padding: 12px 14px;
+}
+.dir-option input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--primary); }
+.dir-option b { display: block; font-size: 15px; }
+.dir-option small { color: var(--hint); font-size: 13px; }
+.dir-option:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); }
 .swatches { display: flex; gap: 10px; flex-wrap: wrap; }
 .swatches label { cursor: pointer; }
 .swatches input { position: absolute; opacity: 0; pointer-events: none; width: auto; }
@@ -464,6 +474,12 @@ textarea { resize: vertical; min-height: 90px; }
 .example { margin-top: 14px; font-style: italic; color: var(--hint); font-size: 17px; display: flex; align-items: center; gap: 8px; justify-content: center; flex-wrap: wrap; }
 .flashcard hr { width: 60%; border: 0; border-top: 1px solid var(--border); margin: 22px auto; }
 .tap-hint { margin-top: 26px; }
+.dir-tag {
+  position: absolute; top: 16px; right: 16px;
+  font-size: 12px; font-weight: 700; letter-spacing: .04em;
+  padding: 4px 8px; border-radius: 8px;
+  color: var(--hint); background: var(--surface2);
+}
 .translit { color: var(--hint); font-size: 18px; margin-top: 8px; letter-spacing: .01em; }
 .translit.small { font-size: 14px; margin-top: 4px; font-style: italic; }
 .translit.inline { font-size: 14px; margin: 0; }

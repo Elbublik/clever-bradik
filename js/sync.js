@@ -1,7 +1,7 @@
 // Зв'язок застосунку з ботом: надсилаємо короткий підсумок (скільки карток і на який день
 // заплановано), щоб бот знав, коли і про що нагадувати. Самі картки бот не отримує.
-import { BOT_API_URL } from './config.js?v=10';
-import { dayKey } from './srs.js?v=10';
+import { BOT_API_URL } from './config.js?v=11';
+import { dayKey, cardSides } from './srs.js?v=11';
 
 const tg = window.Telegram?.WebApp;
 let timer = null;
@@ -13,9 +13,10 @@ export function buildSummary(state, now = Date.now()) {
   let newAvail = 0;
   for (const d of state.decks) {
     let fresh = 0;
-    for (const c of d.cards) {
-      if (c.st === 0) { fresh++; continue; }
-      const k = dayKey(Math.max(c.due, now)); // прострочені рахуємо на сьогодні
+    // Кожен напрямок картки (PL→UK і UK→PL) — окреме повторення.
+    for (const { s } of d.cards.flatMap((c) => cardSides(c, d.dir))) {
+      if (s.st === 0) { fresh++; continue; }
+      const k = dayKey(Math.max(s.due, now)); // прострочені рахуємо на сьогодні
       dueByDay[k] = (dueByDay[k] || 0) + 1;
     }
     newAvail += Math.min(fresh, d.newPerDay ?? 10);

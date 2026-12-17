@@ -16,6 +16,35 @@ export function newCard(f, b, e = '') {
   return { id: uid(), f, b, e, st: 0, due: 0, iv: 0, ef: 2.5, step: 0, lps: 0, reps: 0 };
 }
 
+/* ---------- напрямки карток ----------
+ * Кожна картка може мати дві «сторони» зі своїм окремим прогресом:
+ *   'f' — польська → українська (прогрес лежить у самій картці, як і раніше);
+ *   'r' — українська → польська (прогрес у card.r; поки не вчили — порожній).
+ * Напрямок колоди (deck.dir): 'pl' — лише 'f', 'uk' — лише 'r', 'both' — обидві. */
+
+export const DIR_LABELS = {
+  both: 'В обидва боки',
+  pl: 'Польська → українська',
+  uk: 'Українська → польська',
+};
+
+const freshSchedule = () => ({ st: 0, due: 0, iv: 0, ef: 2.5, step: 0, lps: 0, reps: 0 });
+
+export function cardSides(card, dir = 'both') {
+  const sides = [];
+  if (dir !== 'uk') sides.push({ card, side: 'f', s: card });
+  if (dir !== 'pl') sides.push({ card, side: 'r', s: card.r || freshSchedule() });
+  return sides;
+}
+
+// Стан картки загалом: вивчена — коли вивчені всі її сторони, нова — коли жодну ще не вчили.
+export function cardStatus(card, dir = 'both') {
+  const sides = cardSides(card, dir);
+  if (sides.every((x) => x.s.st === 0)) return 'new';
+  if (sides.every((x) => x.s.st === 2)) return 'learned';
+  return 'learning';
+}
+
 export function dayKey(ms) {
   const d = new Date(ms);
   const p = (n) => String(n).padStart(2, '0');

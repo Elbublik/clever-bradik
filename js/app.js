@@ -1,9 +1,9 @@
-import { loadState, saveState, flushNow, cloudEnabled, CloudLoadError, goOffline } from './storage.js?v=10';
-import { newCard, schedule, previewLabels, fmtInterval, dayKey, uid, DAY } from './srs.js?v=10';
-import { makeSeedDeck } from './seed.js?v=10';
-import { icon } from './icons.js?v=10';
-import { syncNow, scheduleSync, botSyncAvailable, generateCards } from './sync.js?v=10';
-import { plToUk } from './translit.js?v=10';
+import { loadState, saveState, flushNow, cloudEnabled, CloudLoadError, goOffline } from './storage.js?v=11';
+import { newCard, schedule, previewLabels, fmtInterval, dayKey, uid, DAY, cardSides, cardStatus, DIR_LABELS } from './srs.js?v=11';
+import { makeSeedDeck } from './seed.js?v=11';
+import { icon } from './icons.js?v=11';
+import { syncNow, scheduleSync, botSyncAvailable, generateCards } from './sync.js?v=11';
+import { plToUk } from './translit.js?v=11';
 
 const tg = window.Telegram?.WebApp;
 const inTelegram = Boolean(tg && tg.initData);
@@ -119,28 +119,53 @@ function newLeftToday(d, now) {
   return Math.max(0, (d.newPerDay ?? 10) - done);
 }
 
+// Усі сторони карток колоди з урахуванням її напрямку (див. cardSides у srs.js).
+const deckSides = (d) => d.cards.flatMap((c) => cardSides(c, d.dir));
+
+// Як в Anki: якщо одну сторону картки вже відповідали сьогодні, іншу (нову чи повторення)
+// відкладаємо на завтра — інакше відповідь була б перед очима.
+function buried(x, d, today) {
+  if (d.dir !== 'both') return false;
+  const sibling = x.side === 'f' ? x.card.r : x.card;
+  return sibling?.ld === today;
+}
+
 function counts(d, now = Date.now()) {
+  const today = dayKey(now);
   let n = 0, l = 0, r = 0;
-  for (const c of d.cards) {
-    if (c.st === 0) n++;
-    else if (c.st === 2) { if (c.due <= now) r++; }
-    else if (c.due <= now + LEARN_AHEAD) l++;
+  for (const x of deckSides(d)) {
+    const s = x.s;
+    if (isLearning(s)) { if (s.due <= now + LEARN_AHEAD) l++; continue; }
+    if (buried(x, d, today)) continue;
+    if (s.st === 0) n++;
+    else if (s.due <= now) r++;
   }
   return { n: Math.min(n, newLeftToday(d, now)), l, r };
 }
 
+// Наступна сторона картки для навчання: { card, side, s } або null.
 function pickNext(d, now = Date.now()) {
-  const byDue = (a, b) => a.due - b.due;
-  const learning = d.cards.filter((c) => isLearning(c) && c.due <= now).sort(byDue);
+  const today = dayKey(now);
+  const byDue = (a, b) => a.s.due - b.s.due;
+  const sides = deckSides(d);
+  const learning = sides.filter((x) => isLearning(x.s) && x.s.due <= now).sort(byDue);
   if (learning.length) return learning[0];
-  const reviews = d.cards.filter((c) => c.st === 2 && c.due <= now).sort(byDue);
+  const reviews = sides.filter((x) => x.s.st === 2 && x.s.due <= now && !buried(x, d, today)).sort(byDue);
   if (reviews.length) return reviews[0];
   if (newLeftToday(d, now) > 0) {
-    const fresh = d.cards.find((c) => c.st === 0);
+    const fresh = sides.find((x) => x.s.st === 0 && !buried(x, d, today));
     if (fresh) return fresh;
   }
-  return d.cards.filter((c) => isLearning(c) && c.due <= now + LEARN_AHEAD).sort(byDue)[0] || null;
+  return sides.filter((x) => isLearning(x.s) && x.s.due <= now + LEARN_AHEAD).sort(byDue)[0] || null;
 }
+
+// Сторона картки, яку зараз показуємо на екрані навчання.
+function currentSide() {
+  const card = findDeck(cur().deckId)?.cards.find((c) => c.id === study.cardId);
+  return card ? cardSides(card, 'both').find((x) => x.side === study.side) : null;
+}
+
+const studyFrom = (x) => ({ cardId: x?.card.id || null, side: x?.side || 'f', revealed: false });
 
 function bumpStats(now) {
   const s = state.stats;
@@ -192,18 +217,20 @@ function enter() {
   const v = cur();
   if (v.name === 'study') {
     const d = findDeck(v.deckId);
-    const c = d && pickNext(d);
-    study = { cardId: c?.id || null, revealed: false };
+    study = studyFrom(d && pickNext(d));
   }
   render();
   window.scrollTo(0, 0);
   autoSpeak();
 }
 
+// Автоозвучка польського слова: для польська→українська — щойно картка з'явилась,
+// для українська→польська — лише після відповіді (інакше озвучка підказала б відповідь).
 function autoSpeak() {
-  if (!state.settings.autoSpeak || cur().name !== 'study' || !study.cardId || study.revealed) return;
-  const card = findDeck(cur().deckId)?.cards.find((c) => c.id === study.cardId);
-  if (card) speak(card.f);
+  if (!state.settings.autoSpeak || cur().name !== 'study' || !study.cardId) return;
+  const x = currentSide();
+  if (!x) return;
+  if ((x.side === 'f' && !study.revealed) || (x.side === 'r' && study.revealed)) speak(x.card.f);
 }
 
 /* ---------- спільні шматки розмітки ---------- */
@@ -343,10 +370,13 @@ function renderDecks() {
 
 /* ---------- Колода ---------- */
 
-function dueLabel(c, now) {
-  if (c.st === 0) return '<span class="due new">нова</span>';
-  if (c.due <= now) return '<span class="due now">зараз</span>';
-  return `<span class="due">через ${fmtInterval(c.due - now)}</span>`;
+// Коли картка з'явиться знову: найближча зі сторін, які вже почали вчити.
+function dueLabel(c, now, dir = 'both') {
+  const started = cardSides(c, dir).filter((x) => x.s.st !== 0);
+  if (!started.length) return '<span class="due new">нова</span>';
+  const due = Math.min(...started.map((x) => x.s.due));
+  if (due <= now) return '<span class="due now">зараз</span>';
+  return `<span class="due">через ${fmtInterval(due - now)}</span>`;
 }
 
 function renderDeck() {
@@ -360,7 +390,7 @@ function renderDeck() {
           <div class="pl" lang="pl">${esc(card.f)}</div>
           <div class="uk">${esc(card.b)}</div>
         </div>
-        ${dueLabel(card, now)}
+        ${dueLabel(card, now, d.dir)}
       </div>`, [
       { act: 'edit-card', id: card.id, label: 'Змінити', icon: 'edit', cls: 'edit' },
       { act: 'delete-card', id: card.id, label: 'Видалити', icon: 'trash', cls: 'del' },
@@ -394,6 +424,12 @@ function renderDeck() {
     : '<div class="panel empty" style="margin-top:16px">Колода порожня. Додай перше слово!</div>'}`;
 }
 
+const DIR_HINTS = {
+  both: 'Кожне слово вчиш в обидва боки, з окремим прогресом',
+  pl: 'Бачиш польське слово — згадуєш переклад',
+  uk: 'Бачиш українське слово — згадуєш, як це польською',
+};
+
 function renderDeckEdit() {
   const d = findDeck(cur().deckId);
   return `
@@ -409,6 +445,14 @@ function renderDeckEdit() {
         <div class="swatches">${Array.from({ length: THUMB_COUNT }, (_, i) => `
           <label><input type="radio" name="color" value="${i}" ${i === (d.color ?? 0) ? 'checked' : ''}>
             ${thumb({ name: d.name, color: i }, 'sm')}</label>`).join('')}
+        </div>
+      </div>
+      <div class="field"><span>Напрямок карток</span>
+        <div class="dir-options">${Object.entries(DIR_LABELS).map(([k, label]) => `
+          <label class="dir-option">
+            <input type="radio" name="dir" value="${k}" ${k === (d.dir || 'both') ? 'checked' : ''}>
+            <span><b>${label}</b><small>${DIR_HINTS[k]}</small></span>
+          </label>`).join('')}
         </div>
       </div>
       <label class="field"><span>Нових карток на день</span>
@@ -449,7 +493,7 @@ function renderCard() {
         <button class="btn primary">${icon('check', 18)} ${c ? 'Зберегти' : 'Додати'}</button>
       </div>
       ${c ? `
-        <p class="hint center">Наступний показ: ${dueLabel(c, now)} · відповідей: ${c.reps || 0} · помилок: ${c.lps || 0}</p>
+        <p class="hint center">Наступний показ: ${dueLabel(c, now, d.dir)} · відповідей: ${(c.reps || 0) + (c.r?.reps || 0)} · помилок: ${(c.lps || 0) + (c.r?.lps || 0)}</p>
         <button type="button" class="btn danger block" data-act="delete-card" data-id="${c.id}">${icon('trash', 18)} Видалити картку</button>` : ''}
     </form>`;
 }
@@ -475,17 +519,18 @@ function renderBulk() {
 function renderStudy() {
   const d = findDeck(cur().deckId);
   const now = Date.now();
-  const card = study.cardId && d.cards.find((c) => c.id === study.cardId);
+  const x = study.cardId ? currentSide() : null;
 
-  if (!card) {
-    const upcoming = d.cards.filter((c) => c.st !== 0 && c.due > now).sort((a, b) => a.due - b.due)[0];
-    const newWaiting = d.cards.some((c) => c.st === 0);
+  if (!x) {
+    const sides = deckSides(d);
+    const upcoming = sides.filter((y) => y.s.st !== 0 && y.s.due > now).sort((a, b) => a.s.due - b.s.due)[0];
+    const newWaiting = sides.some((y) => y.s.st === 0);
     return `
       ${topbar('')}
       <div class="done">
         <div class="done-emoji">🎉</div>
         <h1>На сьогодні все!</h1>
-        <p class="hint">${upcoming ? `Наступна картка через ${fmtInterval(upcoming.due - now)}.` : 'Карток для повторення немає.'}</p>
+        <p class="hint">${upcoming ? `Наступна картка через ${fmtInterval(upcoming.s.due - now)}.` : 'Карток для повторення немає.'}</p>
         ${newWaiting ? `
           <p class="hint">Ліміт нових карток на сьогодні вичерпано.</p>
           <button class="btn secondary" data-act="more-new">${icon('plus', 18)} Ще 10 нових слів</button>` : ''}
@@ -493,11 +538,23 @@ function renderStudy() {
       </div>`;
   }
 
+  const card = x.card;
+  const reverse = x.side === 'r';
   const c = counts(d, now);
-  const [kindCls, kind] = card.st === 0 ? ['new', 'нова'] : card.st === 2 ? ['rev', 'повторення'] : ['learn', 'вивчаю'];
-  const labels = previewLabels(card, now);
+  const [kindCls, kind] = x.s.st === 0 ? ['new', 'нова'] : x.s.st === 2 ? ['rev', 'повторення'] : ['learn', 'вивчаю'];
+  const labels = previewLabels(x.s, now);
   const names = ['Знову', 'Важко', 'Добре', 'Легко'];
   const showTr = state.settings.translit;
+
+  // Польське слово з вимовою й кнопкою озвучки — зверху для PL→UK, у відповіді для UK→PL.
+  const polish = (cls) => `
+    <div class="${cls}" lang="pl">${esc(card.f)}</div>
+    ${showTr ? `<div class="translit">[${esc(transcription(card))}]</div>` : ''}
+    <button class="speak" data-act="speak" data-text="${esc(card.f)}" aria-label="Озвучити">${icon('volume')}</button>`;
+  const example = card.e ? `
+    <div class="example" lang="pl"><span>${esc(card.e)}</span>
+      <button class="speak small" data-act="speak" data-text="${esc(card.e)}" aria-label="Озвучити приклад">${icon('volume', 16)}</button></div>
+    ${showTr ? `<div class="translit small">[${esc(plToUk(card.e))}]</div>` : ''}` : '';
 
   return `
     <div class="study-head">
@@ -507,16 +564,13 @@ function renderStudy() {
     </div>
     <div class="flashcard ${study.revealed ? 'revealed' : ''}" data-act="reveal">
       <span class="tag ${kindCls}">${kind}</span>
-      <div class="front" lang="pl">${esc(card.f)}</div>
-      ${showTr ? `<div class="translit">[${esc(transcription(card))}]</div>` : ''}
-      <button class="speak" data-act="speak" data-text="${esc(card.f)}" aria-label="Озвучити">${icon('volume')}</button>
+      <span class="dir-tag">${reverse ? 'UK → PL' : 'PL → UK'}</span>
+      ${reverse ? `<div class="front">${esc(card.b)}</div>` : polish('front')}
       ${study.revealed ? `
         <hr>
-        <div class="back">${esc(card.b)}</div>
-        ${card.e ? `<div class="example" lang="pl"><span>${esc(card.e)}</span>
-          <button class="speak small" data-act="speak" data-text="${esc(card.e)}" aria-label="Озвучити приклад">${icon('volume', 16)}</button></div>
-          ${showTr ? `<div class="translit small">[${esc(plToUk(card.e))}]</div>` : ''}` : ''}
-      ` : '<div class="tap-hint hint">Згадай переклад і торкнись картки</div>'}
+        ${reverse ? polish('back') : `<div class="back">${esc(card.b)}</div>`}
+        ${example}
+      ` : `<div class="tap-hint hint">${reverse ? 'Згадай, як це польською, і торкнись картки' : 'Згадай переклад і торкнись картки'}</div>`}
     </div>
     <div class="answer-bar">
       ${study.revealed
@@ -532,9 +586,9 @@ function renderStudy() {
 
 function renderStats() {
   const now = Date.now();
-  const all = state.decks.flatMap((d) => d.cards);
-  const learned = all.filter((c) => c.st === 2).length;
-  const fresh = all.filter((c) => c.st === 0).length;
+  const all = state.decks.flatMap((d) => d.cards.map((c) => cardStatus(c, d.dir)));
+  const learned = all.filter((st) => st === 'learned').length;
+  const fresh = all.filter((st) => st === 'new').length;
   const learning = all.length - learned - fresh;
   const pct = (n) => (all.length ? (n / all.length) * 100 : 0);
   const tabs = [['overview', 'Огляд'], ['decks', 'Колоди'], ['history', 'Історія']];
@@ -588,8 +642,9 @@ function renderStats() {
     body = `
       <section class="panel deck-progress">${state.decks.map((d) => {
         const t = d.cards.length || 1;
-        const r = d.cards.filter((c) => c.st === 2).length;
-        const n = d.cards.filter((c) => c.st === 0).length;
+        const sts = d.cards.map((c) => cardStatus(c, d.dir));
+        const r = sts.filter((st) => st === 'learned').length;
+        const n = sts.filter((st) => st === 'new').length;
         const l = d.cards.length - r - n;
         return `
           <div class="dp-row">
@@ -875,25 +930,29 @@ function reveal() {
   if (study.revealed) return;
   study.revealed = true;
   render();
+  autoSpeak();
 }
 
 function grade(g) {
   if (!study.revealed) return;
   const d = findDeck(cur().deckId);
   const i = d.cards.findIndex((c) => c.id === study.cardId);
-  if (i < 0) return;
+  const x = currentSide();
+  if (i < 0 || !x) return;
   const now = Date.now();
-  const wasNew = d.cards[i].st === 0;
-  d.cards[i] = schedule(d.cards[i], g, now);
+  const today = dayKey(now);
+  const wasNew = x.s.st === 0;
+  // ld — день останньої відповіді; потрібен, щоб відкласти іншу сторону цієї картки на завтра.
+  const updated = { ...schedule(x.s, g, now), ld: today };
+  d.cards[i] = x.side === 'f' ? updated : { ...d.cards[i], r: updated };
   if (wasNew) {
-    const today = dayKey(now);
     if (d.nd?.d !== today) d.nd = { d: today, n: 0 };
     d.nd.n++;
   }
   bumpStats(now);
   persist();
   const next = pickNext(d, now);
-  study = { cardId: next?.id || null, revealed: false };
+  study = studyFrom(next);
   haptic(next ? 'light' : 'success');
   render();
   autoSpeak();
@@ -934,6 +993,7 @@ function normalize(s) {
     d.desc ??= '';
     if (typeof d.color !== 'number') d.color = i % THUMB_COUNT;
     d.newPerDay ??= 10;
+    if (!DIR_LABELS[d.dir]) d.dir = 'both';
   });
   return s;
 }
@@ -983,7 +1043,7 @@ function createFromDraft() {
     : draft.cards.filter((c) => c.f.trim() && c.b.trim()).map((c) => newCard(c.f.trim(), c.b.trim()));
   const deck = {
     id: uid(), name, desc: draft.desc.trim(), cards,
-    newPerDay: state.settings.newPerDay, color: state.decks.length % THUMB_COUNT,
+    newPerDay: state.settings.newPerDay, color: state.decks.length % THUMB_COUNT, dir: 'both',
   };
   state.decks.push(deck);
   persist();
@@ -1259,6 +1319,7 @@ app.addEventListener('submit', (e) => {
       d.desc = (data.desc || '').trim();
       d.color = Number(data.color ?? d.color) % THUMB_COUNT;
       d.newPerDay = Math.max(0, Math.min(500, parseInt(data.newPerDay, 10) || 0));
+      if (DIR_LABELS[data.dir]) d.dir = data.dir;
       persist();
       toast('Збережено');
       goBack();

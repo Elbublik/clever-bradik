@@ -1,4 +1,4 @@
-import { newCard, uid } from './srs.js?v=10';
+import { newCard, uid } from './srs.js?v=11';
 
 // Стартова колода: польське слово — український переклад — приклад.
 const WORDS = [
@@ -53,6 +53,7 @@ export function makeSeedDeck() {
     id: uid(),
     name: 'Польська: старт',
     newPerDay: 10,
+    dir: 'both',
     cards: WORDS.map(([f, b, e]) => newCard(f, b, e)),
   };
 }
